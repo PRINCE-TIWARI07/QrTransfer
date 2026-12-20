@@ -12,7 +12,28 @@ npm run dev
 ```
 
 Open `http://localhost:3000` on the sender and receiver (or through a LAN
-tunnel when using separate physical devices).
+tunnel when using separate physical devices). On localhost the QR code
+automatically uses your computer's LAN address so a phone on the same Wi-Fi can
+join.
+
+## Keep it running persistently (macOS)
+
+```bash
+npm run service:install
+```
+
+This installs a `launchd` LaunchAgent (`com.quicktransfer.server`) that starts
+at login and restarts the server automatically if it exits. Logs are written to
+`~/Library/Logs/quicktransfer.out.log` and
+`~/Library/Logs/quicktransfer.err.log`.
+
+To remove the service:
+
+```bash
+npm run service:uninstall
+```
+
+Health check: `http://localhost:3000/health`
 
 ## Production
 

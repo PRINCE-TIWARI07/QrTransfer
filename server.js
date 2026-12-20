@@ -22,6 +22,7 @@ app.use((req, res, next) => {
 app.use(express.static('public'));
 
 const SESSION_TTL_MS = 10 * 60 * 1000;
+const HEARTBEAT_MS = 30 * 1000;
 const ROLES = new Set(['sender', 'receiver']);
 const SIGNAL_TYPES = new Set(['offer', 'answer', 'candidate']);
 const sessions = new Map();
@@ -47,6 +48,11 @@ app.get('/network', (req, res) => {
   res.json({ origin: address ? `http://${address}:${req.socket.localPort}` : null });
 });
 
+app.get('/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, sessions: sessions.size, uptime: Math.round(process.uptime()) });
+});
+
 app.post('/session', (_req, res) => {
   let id;
   do id = makeId(); while (sessions.has(id));
@@ -64,6 +70,11 @@ const server = app.listen(port, '0.0.0.0', () => {
   console.log(`QuickTransfer ready at http://localhost:${port}`);
   if (lanAddress) console.log(`On your network: http://${lanAddress}:${port}`);
 });
+
+server.on('error', error => {
+  console.error('Server error:', error.message);
+  if (error.code === 'EADDRINUSE' || error.code === 'EACCES') process.exit(1);
+});
 // Signaling messages are tiny; disable Nagle batching to keep negotiation snappy.
 server.on('connection', socket => socket.setNoDelay(true));
 
@@ -74,8 +85,17 @@ const wss = new WebSocketServer({
   maxPayload: 64 * 1024,
 });
 
+wss.on('error', error => {
+  console.error('WebSocket server error:', error.message);
+});
+
 function send(ws, message) {
-  if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
+  if (!ws || ws.readyState !== ws.OPEN) return;
+  try {
+    ws.send(JSON.stringify(message));
+  } catch {
+    // The client is closing; the close handler cleans up the session.
+  }
 }
 
 function closeSession(id) {
@@ -88,7 +108,17 @@ function closeSession(id) {
 }
 
 wss.on('connection', (ws, req) => {
-  const url = new URL(req.url, 'http://localhost');
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+
+  let url;
+  try {
+    url = new URL(req.url, 'http://localhost');
+  } catch {
+    ws.close();
+    return;
+  }
+
   const id = url.searchParams.get('session');
   const role = url.searchParams.get('role');
   const session = sessions.get(id);
@@ -115,10 +145,13 @@ wss.on('connection', (ws, req) => {
   }
 
   ws.on('message', raw => {
-    let message;
-    try { message = JSON.parse(raw); } catch { return; }
-    if (!message || !SIGNAL_TYPES.has(message.type)) return;
-    send(role === 'sender' ? session.receiver : session.sender, message);
+    try {
+      const message = JSON.parse(raw);
+      if (!message || !SIGNAL_TYPES.has(message.type)) return;
+      send(role === 'sender' ? session.receiver : session.sender, message);
+    } catch {
+      // Ignore malformed signaling messages instead of crashing the server.
+    }
   });
 
   ws.on('close', () => {
@@ -128,4 +161,52 @@ wss.on('connection', (ws, req) => {
   ws.on('error', () => {
     // A following close event removes the session.
   });
+});
+
+// Remove clients that disappeared without closing their socket, so their
+// session slots and timers do not linger forever.
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.isAlive === false) {
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    try {
+      ws.ping();
+    } catch {
+      ws.terminate();
+    }
+  }
+}, HEARTBEAT_MS);
+heartbeat.unref();
+
+let shuttingDown = false;
+
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${signal} received; shutting down.`);
+
+  clearInterval(heartbeat);
+  for (const session of sessions.values()) clearTimeout(session.timer);
+  sessions.clear();
+
+  for (const client of wss.clients) {
+    try { client.close(1001, 'Server restarting'); } catch {}
+  }
+  wss.close();
+  server.close(() => process.exit(0));
+  server.closeIdleConnections?.();
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('uncaughtException', error => {
+  console.error('Uncaught exception:', error);
+  process.exit(1);
+});
+process.on('unhandledRejection', error => {
+  console.error('Unhandled rejection:', error);
 });

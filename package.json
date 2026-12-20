@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "node server.js", "start": "node server.js" },
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "service:install": "node scripts/service.mjs install",
+    "service:uninstall": "node scripts/service.mjs uninstall"
+  },
   "dependencies": { "express": "^4.21.2", "ws": "^8.18.0" }
 }
