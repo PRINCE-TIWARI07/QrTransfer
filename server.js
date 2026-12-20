@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import os from 'node:os';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 
@@ -26,6 +27,26 @@ const SIGNAL_TYPES = new Set(['offer', 'answer', 'candidate']);
 const sessions = new Map();
 const makeId = () => crypto.randomBytes(5).toString('base64url').toUpperCase();
 
+function findLanAddress() {
+  const candidates = [];
+  for (const addresses of Object.values(os.networkInterfaces())) {
+    for (const address of addresses || []) {
+      if (address.family !== 'IPv4' || address.internal || address.address.startsWith('169.254.')) continue;
+      candidates.push(address.address);
+    }
+  }
+  return candidates.find(address => address.startsWith('192.168.')
+    || address.startsWith('10.')
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(address)) || candidates[0] || null;
+}
+
+// Used by the local frontend so a phone can scan a LAN URL instead of localhost.
+app.get('/network', (req, res) => {
+  const address = findLanAddress();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ origin: address ? `http://${address}:${req.socket.localPort}` : null });
+});
+
 app.post('/session', (_req, res) => {
   let id;
   do id = makeId(); while (sessions.has(id));
@@ -38,8 +59,10 @@ app.post('/session', (_req, res) => {
 });
 
 const port = Number(process.env.PORT || 3000);
-const server = app.listen(port, () => {
+const server = app.listen(port, '0.0.0.0', () => {
+  const lanAddress = findLanAddress();
   console.log(`QuickTransfer ready at http://localhost:${port}`);
+  if (lanAddress) console.log(`On your network: http://${lanAddress}:${port}`);
 });
 // Signaling messages are tiny; disable Nagle batching to keep negotiation snappy.
 server.on('connection', socket => socket.setNoDelay(true));

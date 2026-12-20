@@ -14,6 +14,7 @@ const state = {
   role: null,
   id: null,
   signalingOrigin: location.origin,
+  joinOrigin: location.origin,
   ws: null,
   pc: null,
   control: null,
@@ -45,6 +46,7 @@ const state = {
 
 const app = $('#app');
 let configReady = Promise.resolve();
+let joinOriginReady = Promise.resolve();
 let raf = 0;
 
 const fmt = n => n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`;
@@ -56,23 +58,47 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&
 
 function renderHome() {
   app.innerHTML = `
+    <p class="eyebrow">Step 1 · Start</p>
     <h1>Send files directly.</h1>
     <p class="lede">Move files between devices over an encrypted peer-to-peer connection. Nothing is stored in the cloud.</p>
+    <div class="steps">
+      <span><b>1</b> Create</span>
+      <span><b>2</b> Scan</span>
+      <span><b>3</b> Send</span>
+    </div>
     <button class="button" id="create">Create transfer</button>
     <p class="hint">Already have a link or QR code? It will connect automatically.</p>`;
   $('#create').onclick = createSession;
 }
 
 function renderSenderWaiting() {
-  const joinUrl = `${location.origin}/?join=${encodeURIComponent(state.id)}`;
+  const joinUrl = `${state.joinOrigin}/?join=${encodeURIComponent(state.id)}`;
   app.innerHTML = `
-    <h1>Scan to connect</h1>
-    <p class="lede">Open the camera on the other device and scan this code.</p>
-    <div class="qr" id="qr"></div>
-    <p class="status"><span class="dot"></span> Waiting for receiver…</p>
-    <p class="hint">This session expires in 10 minutes.</p>
-    <button class="button ghost" id="cancel">Cancel</button>`;
+    <div class="connect-layout">
+      <div class="qr" id="qr"></div>
+      <div class="connect-info">
+        <p class="eyebrow">Step 2 · Connect</p>
+        <h1>Scan to connect</h1>
+        <p class="lede">Scan this code with the other device, or open the link below on the same Wi-Fi.</p>
+        <p class="status"><span class="dot"></span> Waiting for receiver…</p>
+        <div class="link-box">
+          <code id="join-link">${escapeHtml(joinUrl)}</code>
+          <button class="copy-button" id="copy-link" type="button">Copy</button>
+        </div>
+        <p class="hint">This session expires in 10 minutes.</p>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="button ghost" id="cancel">Cancel</button>
+    </div>`;
   $('#cancel').onclick = () => { location.href = '/'; };
+  $('#copy-link').onclick = async () => {
+    const button = $('#copy-link');
+    const copied = await copyText(joinUrl);
+    if (!button) return;
+    button.textContent = copied ? 'Copied' : 'Copy';
+    if (copied) setTimeout(() => { const current = $('#copy-link'); if (current) current.textContent = 'Copy'; }, 1600);
+  };
 
   loadQrCode()
     .then(QRCode => {
@@ -82,26 +108,53 @@ function renderSenderWaiting() {
     })
     .catch(() => {
       const target = $('#qr');
-      if (target) target.innerHTML = `<p class="hint">QR code unavailable. Open this link on the other device:<br><b>${escapeHtml(joinUrl)}</b></p>`;
+      if (target) target.innerHTML = `<p class="hint">QR code unavailable. Use the link below.</p>`;
     });
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+
+  try {
+    const input = document.createElement('textarea');
+    input.value = text;
+    input.setAttribute('readonly', '');
+    input.style.position = 'fixed';
+    input.style.opacity = '0';
+    document.body.appendChild(input);
+    input.select();
+    const copied = document.execCommand('copy');
+    input.remove();
+    return copied;
+  } catch {
+    return false;
+  }
 }
 
 function renderReceiverWaiting() {
   app.innerHTML = `
-    <h1>Connecting…</h1>
-    <p class="lede">Joining the transfer session.</p>
+    <p class="eyebrow">Step 2 · Connect</p>
+    <h1>Joining session…</h1>
+    <p class="lede">Connecting to the sender. Keep this page open.</p>
     <p class="status"><span class="dot"></span> Waiting for the sender</p>`;
 }
 
 function renderReceiverReady() {
   app.innerHTML = `
-    <h1>Connected</h1>
+    <p class="eyebrow">Connected</p>
+    <h1>Ready to receive</h1>
     <p class="lede">Waiting for the sender to choose files.</p>
     <p class="status"><span class="dot"></span> Peer connection ready</p>`;
 }
 
 function renderPicker() {
   app.innerHTML = `
+    <p class="eyebrow">Step 3 · Send</p>
     <h1>Choose files</h1>
     <p class="lede">Select the files you want to send.</p>
     <label class="drop" id="drop">
@@ -137,6 +190,7 @@ function renderPicker() {
 function renderProgress(title, fileName) {
   cancelProgressFrame();
   app.innerHTML = `
+    <p class="eyebrow">Transferring</p>
     <h1 id="title">${escapeHtml(title)}</h1>
     <p class="lede" id="active">${escapeHtml(fileName || '')}</p>
     <div class="progress"><i id="bar"></i></div>
@@ -164,6 +218,7 @@ function renderComplete(title, text) {
   state.worker?.terminate();
   state.worker = null;
   app.innerHTML = `
+    <p class="eyebrow">Done</p>
     <div class="check">✓</div>
     <h1>${escapeHtml(title)}</h1>
     <p class="lede">${escapeHtml(text)}</p>
@@ -204,6 +259,19 @@ async function loadConfig() {
   }
 }
 
+async function loadJoinOrigin() {
+  const host = location.hostname;
+  if (host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]' && host !== '::1') return;
+  try {
+    const response = await fetch('/network', { cache: 'no-store' });
+    if (!response.ok) return;
+    const { origin } = await response.json();
+    if (origin) state.joinOrigin = String(origin).replace(/\/$/, '');
+  } catch {
+    // Fall back to the current origin if LAN detection is unavailable.
+  }
+}
+
 async function createSession() {
   const button = $('#create');
   if (button) {
@@ -212,7 +280,7 @@ async function createSession() {
   }
 
   try {
-    await configReady;
+    await Promise.all([configReady, joinOriginReady]);
     const response = await fetch(`${state.signalingOrigin}/session`, { method: 'POST' });
     if (!response.ok) throw new Error(`The signaling service returned HTTP ${response.status}.`);
     const { id } = await response.json();
@@ -714,8 +782,10 @@ function loadQrCode() {
 /* -------------------------------------------------------------------------- */
 
 function bootstrap() {
-  // Fetch the Vercel runtime configuration in parallel with the first paint.
+  // Fetch runtime configuration and the local LAN address in parallel with the
+  // first paint.
   configReady = loadConfig();
+  joinOriginReady = loadJoinOrigin();
 
   const params = new URLSearchParams(location.search);
   if (params.has('join')) {

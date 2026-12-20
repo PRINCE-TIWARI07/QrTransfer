@@ -39,7 +39,7 @@ body {
 }
 
 .shell {
-  width: min(560px, calc(100% - 32px));
+  width: min(620px, calc(100% - 32px));
   margin: 0 auto;
   padding: 28px 0 32px;
 }
@@ -73,6 +73,105 @@ h1 {
 }
 
 p { margin: 0; }
+
+.eyebrow {
+  margin: 0 0 10px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.steps span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  background: var(--soft);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.steps b {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  background: var(--card);
+  border-radius: 50%;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.connect-layout {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 26px;
+  align-items: center;
+  margin-bottom: 20px;
+  text-align: left;
+}
+
+.connect-layout .qr { margin: 0; }
+
+.connect-info { min-width: 0; }
+
+.connect-info .lede {
+  margin: 0 0 16px;
+  max-width: none;
+}
+
+.connect-info .status { margin-top: 0; }
+
+.link-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 16px;
+  padding: 8px 8px 8px 12px;
+  overflow: hidden;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.link-box code {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  word-break: break-all;
+}
+
+.copy-button {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.copy-button:hover { background: var(--accent); color: #fff; }
+
+.actions { margin-top: 4px; }
+.actions .button { max-width: 220px; }
 
 .lede {
   max-width: 40ch;
@@ -282,10 +381,19 @@ p { margin: 0; }
 
 [hidden] { display: none !important; }
 
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   .shell { padding-top: 20px; }
   header { margin-bottom: 20px; }
   .card { border-radius: 16px; }
+  .connect-layout {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    text-align: center;
+  }
+  .connect-layout .qr { margin: 0 auto; }
+  .connect-info .lede { margin-left: auto; margin-right: auto; }
+  .connect-info .status { justify-content: center; }
+  .link-box { text-align: left; }
 }
 
 @media (prefers-reduced-motion: reduce) {
